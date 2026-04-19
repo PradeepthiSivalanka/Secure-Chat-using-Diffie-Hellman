@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Secure Chat — DH + Digital Signature</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg:       #0a0e1a;
+    --surface:  #111827;
+    --border:   #1e2d45;
+    --accent:   #00d4ff;
+    --accent2:  #7c3aed;
+    --green:    #10b981;
+    --red:      #ef4444;
+    --yellow:   #f59e0b;
+    --text:     #e2e8f0;
+    --muted:    #64748b;
+    --A:        #00d4ff;
+    --B:        #a78bfa;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* ── Header ── */
+  header {
+    width: 100%;
+    max-width: 900px;
+    padding: 28px 24px 0;
+    text-align: center;
+  }
+  header h1 {
+    font-size: 1.7rem;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  header p {
+    color: var(--muted);
+    font-size: .8rem;
+    margin-top: 4px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── System Select ── */
+  #select-screen {
+    margin-top: 60px;
+    display: flex;
+    gap: 24px;
+  }
+  .sys-btn {
+    width: 160px;
+    height: 160px;
+    border-radius: 16px;
+    border: 2px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    font-size: 1.1rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    transition: all .2s;
+  }
+  .sys-btn:hover { border-color: var(--accent); transform: translateY(-4px); box-shadow: 0 12px 30px rgba(0,212,255,.15); }
+  .sys-btn span { font-size: 2.5rem; }
+  #btn-B:hover { border-color: var(--B); box-shadow: 0 12px 30px rgba(167,139,250,.15); }
+
+  /* ── Main layout ── */
+  #app {
+    display: none;
+    width: 100%;
+    max-width: 900px;
+    padding: 20px 16px 40px;
+    gap: 16px;
+    flex-direction: column;
+  }
+
+  /* ── Status bar ── */
+  #status-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: .78rem;
+    flex-wrap: wrap;
+  }
+  .badge {
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: .7rem;
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .badge-A  { background: rgba(0,212,255,.15); color: var(--A); border: 1px solid rgba(0,212,255,.3); }
+  .badge-B  { background: rgba(167,139,250,.15); color: var(--B); border: 1px solid rgba(167,139,250,.3); }
+  .badge-ok { background: rgba(16,185,129,.15); color: var(--green); border: 1px solid rgba(16,185,129,.3); }
+  .badge-warn { background: rgba(245,158,11,.15); color: var(--yellow); border: 1px solid rgba(245,158,11,.3); }
+  .badge-err  { background: rgba(239,68,68,.15); color: var(--red); border: 1px solid rgba(239,68,68,.3); }
+  #status-text { margin-left: auto; color: var(--muted); }
+
+  /* ── Two-column ── */
+  .cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  /* ── Panel ── */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .panel-head {
+    padding: 10px 14px;
+    font-size: .72rem;
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .panel-body {
+    padding: 12px 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: .72rem;
+    line-height: 1.7;
+  }
+
+  .kv { display: flex; gap: 8px; margin-bottom: 2px; }
+  .kv .k { color: var(--muted); min-width: 130px; flex-shrink: 0; }
+  .kv .v { color: var(--accent); word-break: break-all; }
+  .kv .v.green  { color: var(--green); }
+  .kv .v.yellow { color: var(--yellow); }
+  .kv .v.muted  { color: var(--muted); }
+  .kv .v.red    { color: var(--red); }
+
+  /* ── Chat area ── */
+  #chat-box {
+    height: 300px;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  .msg {
+    max-width: 78%;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: .82rem;
+    line-height: 1.5;
+    position: relative;
+    animation: popIn .2s ease;
+  }
+  @keyframes popIn { from { opacity:0; transform: scale(.95) translateY(4px); } to { opacity:1; transform: none; } }
+
+  .msg-me {
+    align-self: flex-end;
+    background: linear-gradient(135deg, rgba(0,212,255,.15), rgba(124,58,237,.15));
+    border: 1px solid rgba(0,212,255,.25);
+  }
+  .msg-other {
+    align-self: flex-start;
+    background: rgba(255,255,255,.04);
+    border: 1px solid var(--border);
+  }
+  .msg-head {
+    font-size: .66rem;
+    font-family: 'JetBrains Mono', monospace;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .msg-sig-ok  { color: var(--green); }
+  .msg-sig-bad { color: var(--red); }
+  .msg-enc {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: .65rem;
+    color: var(--muted);
+    margin-top: 4px;
+    word-break: break-all;
+  }
+  .msg-plain { color: var(--text); }
+
+  .sys-msg {
+    align-self: center;
+    font-size: .68rem;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--muted);
+    background: rgba(255,255,255,.03);
+    border: 1px solid var(--border);
+    padding: 4px 12px;
+    border-radius: 20px;
+  }
+
+  /* ── Input bar ── */
+  #input-bar {
+    display: flex;
+    gap: 10px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--border);
+  }
+  #msg-input {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    font-size: .85rem;
+    padding: 9px 14px;
+    outline: none;
+    transition: border-color .2s;
+  }
+  #msg-input:focus { border-color: var(--accent); }
+  #msg-input:disabled { opacity: .4; cursor: not-allowed; }
+
+  #send-btn {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none;
+    border-radius: 8px;
+    color: #fff;
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: .85rem;
+    padding: 9px 20px;
+    cursor: pointer;
+    transition: opacity .2s, transform .1s;
+  }
+  #send-btn:hover { opacity: .9; }
+  #send-btn:active { transform: scale(.97); }
+  #send-btn:disabled { opacity: .35; cursor: not-allowed; }
+
+  /* ── Log ── */
+  #log {
+    height: 130px;
+    overflow-y: auto;
+    padding: 10px 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: .68rem;
+    line-height: 1.7;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .log-line { color: var(--muted); }
+  .log-line.ok { color: var(--green); }
+  .log-line.warn { color: var(--yellow); }
+  .log-line.err  { color: var(--red); }
+  .log-line.info { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🔐 SecureChat</h1>
+  <p>Diffie-Hellman Key Exchange + Digital Signature Authentication</p>
+</header>
+
+<!-- ── System selection ── -->
+<div id="select-screen">
+  <button class="sys-btn" id="btn-A" onclick="init('A')">
+    <span>🖥️</span> System A
+  </button>
+  <button class="sys-btn" id="btn-B" onclick="init('B')">
+    <span>💻</span> System B
+  </button>
+</div>
+
+<!-- ── Main app ── -->
+<div id="app">
+
+  <!-- Status bar -->
+  <div id="status-bar">
+    <span id="sys-badge" class="badge">—</span>
+    <span id="ws-badge"  class="badge badge-warn">WS: Connecting…</span>
+    <span id="dh-badge"  class="badge badge-warn">DH: Pending</span>
+    <span id="sig-badge" class="badge badge-warn">SIG: Pending</span>
+    <span id="status-text">Initialising…</span>
+  </div>
+
+  <!-- Key info columns -->
+  <div class="cols">
+    <div class="panel">
+      <div class="panel-head">🔑 Diffie-Hellman Keys</div>
+      <div class="panel-body" id="dh-panel">
+        <div class="kv"><span class="k">Prime (p):</span><span class="v" id="kp">—</span></div>
+        <div class="kv"><span class="k">Generator (g):</span><span class="v" id="kg">—</span></div>
+        <div class="kv"><span class="k">My Private (a):</span><span class="v yellow" id="kpriv">—</span></div>
+        <div class="kv"><span class="k">My Public (g^a mod p):</span><span class="v" id="kpub">—</span></div>
+        <div class="kv"><span class="k">Peer Public:</span><span class="v" id="kpeer">—</span></div>
+        <div class="kv"><span class="k">Shared Secret:</span><span class="v green" id="kshared">—</span></div>
+        <div class="kv"><span class="k">Enc Key (mod 95):</span><span class="v green" id="kenc">—</span></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">✍️ Digital Signature</div>
+      <div class="panel-body" id="sig-panel">
+        <div class="kv"><span class="k">Algorithm:</span><span class="v">ECDSA P-256 / SHA-256</span></div>
+        <div class="kv"><span class="k">My Sign PubKey:</span><span class="v muted" id="spub-me">Generating…</span></div>
+        <div class="kv"><span class="k">Peer Sign PubKey:</span><span class="v muted" id="spub-peer">Waiting…</span></div>
+        <div class="kv"><span class="k">Last Msg Hash:</span><span class="v muted" id="last-hash">—</span></div>
+        <div class="kv"><span class="k">Last Signature:</span><span class="v muted" id="last-sig">—</span></div>
+        <div class="kv"><span class="k">Verification:</span><span class="v muted" id="last-verify">—</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chat panel -->
+  <div class="panel">
+    <div class="panel-head">
+      💬 Encrypted Chat
+      <span style="margin-left:auto;font-size:.65rem;color:var(--muted)">
+        All messages encrypted + digitally signed
+      </span>
+    </div>
+    <div id="chat-box"></div>
+    <div id="input-bar">
+      <input id="msg-input" type="text" placeholder="Type a message… (Enter to send)"
+             disabled onkeydown="if(event.key==='Enter')sendMessage()"/>
+      <button id="send-btn" disabled onclick="sendMessage()">Send 🔒</button>
+    </div>
+  </div>
+
+  <!-- Event log -->
+  <div class="panel">
+    <div class="panel-head">📋 Event Log</div>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════
+//  CONFIGURATION
+// ════════════════════════════════════════════════════════════
+const DH_P = 23n;   // prime  (use larger in production)
+const DH_G = 5n;    // generator
+const PRIVATE_KEYS = { A: 6n, B: 15n };   // fixed for demo reproducibility
+
+// ════════════════════════════════════════════════════════════
+//  STATE
+// ════════════════════════════════════════════════════════════
+let ME = null, PEER = null;
+let ws = null;
+let dhPriv, dhPub, dhPeerPub, sharedSecret, encKey;
+let sigPrivKey, sigPubKey, sigPubKeyRaw; // ECDSA key pair
+let peerSigPubKey = null;                // peer's ECDSA public key
+let dhReady = false, sigReady = false;
+let seenIds = new Set();
+let keyExchangeTimer = null;
+
+// ════════════════════════════════════════════════════════════
+//  UTILITIES
+// ════════════════════════════════════════════════════════════
+function modPow(base, exp, mod) {
+  // Fast modular exponentiation (BigInt)
+  let result = 1n;
+  base = base % mod;
+  while (exp > 0n) {
+    if (exp % 2n === 1n) result = (result * base) % mod;
+    exp = exp / 2n;
+    base = (base * base) % mod;
+  }
+  return result;
+}
+
+function encrypt(text, key) {
+  return text.split('').map(c => String.fromCharCode(c.charCodeAt(0) + key)).join('');
+}
+function decrypt(text, key) {
+  return text.split('').map(c => String.fromCharCode(c.charCodeAt(0) - key)).join('');
+}
+
+// SHA-256 hash → hex string
+async function sha256hex(str) {
+  const buf = new TextEncoder().encode(str);
+  const hash = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2,'0')).join('');
+}
+
+// ArrayBuffer <-> base64
+function ab2b64(buf) {
+  return btoa(String.fromCharCode(...new Uint8Array(buf)));
+}
+function b642ab(b64) {
+  const bin = atob(b64);
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return buf.buffer;
+}
+
+// ════════════════════════════════════════════════════════════
+//  UI HELPERS
+// ════════════════════════════════════════════════════════════
+function $(id) { return document.getElementById(id); }
+
+function log(msg, cls='') {
+  const el = document.createElement('div');
+  el.className = 'log-line ' + cls;
+  el.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  $('log').appendChild(el);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+function setBadge(id, text, cls) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = 'badge ' + cls;
+}
+
+function sysMsg(text) {
+  const div = document.createElement('div');
+  div.className = 'sys-msg';
+  div.textContent = text;
+  $('chat-box').appendChild(div);
+  $('chat-box').scrollTop = $('chat-box').scrollHeight;
+}
+
+function addChatMsg(from, plaintext, enctext, sigOk) {
+  const isMe = (from === ME);
+  const div = document.createElement('div');
+  div.className = 'msg ' + (isMe ? 'msg-me' : 'msg-other');
+
+  const sigIcon = sigOk === true  ? '✅ Signature Verified'
+                : sigOk === false ? '❌ Signature INVALID'
+                : '⚠️ No Signature';
+  const sigClass = sigOk === true ? 'msg-sig-ok' : 'msg-sig-bad';
+
+  div.innerHTML = `
+    <div class="msg-head">
+      <strong style="color:var(--${from})">${from === 'A' ? '🖥️ System A' : '💻 System B'}</strong>
+      <span class="${sigClass}" style="font-size:.62rem">${sigIcon}</span>
+    </div>
+    <div class="msg-plain">${escHtml(plaintext)}</div>
+    <div class="msg-enc">🔒 ${escHtml(enctext)}</div>
+  `;
+  $('chat-box').appendChild(div);
+  $('chat-box').scrollTop = $('chat-box').scrollHeight;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ════════════════════════════════════════════════════════════
+//  INIT
+// ════════════════════════════════════════════════════════════
+async function init(systemId) {
+  ME   = systemId;
+  PEER = systemId === 'A' ? 'B' : 'A';
+
+  $('select-screen').style.display = 'none';
+  $('app').style.display = 'flex';
+
+  setBadge('sys-badge', `System ${ME}`, `badge-${ME}`);
+  $('status-text').textContent = 'Connecting to server…';
+
+  // 1) Generate ECDSA key pair for digital signatures
+  log('Generating ECDSA P-256 key pair…', 'info');
+  const kp = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify']
+  );
+  sigPrivKey = kp.privateKey;
+  sigPubKey  = kp.publicKey;
+  sigPubKeyRaw = ab2b64(await crypto.subtle.exportKey('spki', sigPubKey));
+  $('spub-me').textContent = sigPubKeyRaw.slice(0, 32) + '…';
+  log('ECDSA key pair generated ✓', 'ok');
+
+  // 2) DH key generation
+  dhPriv = PRIVATE_KEYS[ME];
+  dhPub  = modPow(DH_G, dhPriv, DH_P);
+
+  $('kp').textContent    = DH_P.toString();
+  $('kg').textContent    = DH_G.toString();
+  $('kpriv').textContent = dhPriv.toString();
+  $('kpub').textContent  = dhPub.toString();
+  $('kpeer').textContent = '—  (waiting for peer)';
+  log(`DH: private=${dhPriv}, public=${dhPub}`, 'info');
+
+  // 3) WebSocket
+  connectWS();
+}
+
+// ════════════════════════════════════════════════════════════
+//  WEBSOCKET
+// ════════════════════════════════════════════════════════════
+function connectWS() {
+  ws = new WebSocket('ws://localhost:3000');
+
+  ws.onopen = () => {
+    setBadge('ws-badge', 'WS: Connected', 'badge-ok');
+    log('WebSocket connected ✓', 'ok');
+    ws.send(JSON.stringify({ type: 'register', id: ME }));
+  };
+
+  ws.onerror = () => {
+    setBadge('ws-badge', 'WS: Error', 'badge-err');
+    log('WebSocket error — is server.js running?', 'err');
+  };
+
+  ws.onclose = () => {
+    setBadge('ws-badge', 'WS: Closed', 'badge-err');
+    log('WebSocket closed', 'warn');
+  };
+
+  ws.onmessage = (evt) => handleMessage(JSON.parse(evt.data));
+}
+
+function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ ...obj, to: PEER }));
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+//  MESSAGE HANDLER
+// ════════════════════════════════════════════════════════════
+async function handleMessage(msg) {
+  switch (msg.type) {
+
+    case 'peer_ready':
+      log(`Peer System ${msg.from} is online — starting key exchange`, 'ok');
+      sysMsg(`System ${msg.from} connected. Starting key exchange…`);
+      $('status-text').textContent = 'Peer online — exchanging keys…';
+      startKeyExchange();
+      break;
+
+    case 'peer_left':
+      log(`Peer System ${msg.from} disconnected`, 'warn');
+      sysMsg(`System ${msg.from} disconnected.`);
+      break;
+
+    // ── DH public value + signing public key ───────────────
+    case 'dh_pubkey':
+      if (dhPeerPub) break;   // already got it
+      dhPeerPub = BigInt(msg.dhPub);
+      $('kpeer').textContent = dhPeerPub.toString();
+      log(`Received DH public key from peer: ${dhPeerPub}`, 'info');
+
+      // Store peer's signing public key
+      const importedKey = await crypto.subtle.importKey(
+        'spki',
+        b642ab(msg.sigPub),
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        true,
+        ['verify']
+      );
+      peerSigPubKey = importedKey;
+      $('spub-peer').textContent = msg.sigPub.slice(0, 32) + '…';
+      log('Peer ECDSA public key received ✓', 'ok');
+
+      // Compute shared secret
+      computeSharedKey();
+
+      // Send our keys back in case peer hasn't received ours yet
+      sendDHPubKey();
+      break;
+
+    // ── Encrypted + signed chat message ────────────────────
+    case 'chat':
+      if (seenIds.has(msg.id)) break;
+      seenIds.add(msg.id);
+
+      if (!dhReady) {
+        log('Message received before key ready — ignored', 'warn');
+        break;
+      }
+
+      const plain = decrypt(msg.encrypted, encKey);
+      const sigOk = await verifySignature(msg.encrypted, msg.signature, msg.id);
+
+      // Update sig panel
+      const hash = await sha256hex(msg.encrypted);
+      $('last-hash').textContent   = hash.slice(0,20) + '…';
+      $('last-sig').textContent    = msg.signature.slice(0,20) + '…';
+      $('last-verify').textContent = sigOk ? '✅ Valid' : '❌ INVALID';
+      $('last-verify').className   = sigOk ? 'v green' : 'v red';
+
+      addChatMsg(msg.from, plain, msg.encrypted, sigOk);
+      log(`Message from ${msg.from} — sig ${sigOk ? 'OK ✓' : 'FAILED ✗'}`, sigOk ? 'ok' : 'err');
+      break;
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+//  KEY EXCHANGE
+// ════════════════════════════════════════════════════════════
+function startKeyExchange() {
+  sendDHPubKey();
+  // Retry until peer acknowledges
+  keyExchangeTimer = setInterval(() => {
+    if (!dhPeerPub) {
+      sendDHPubKey();
+      log('Retrying DH key exchange…', 'warn');
+    } else {
+      clearInterval(keyExchangeTimer);
+    }
+  }, 1500);
+}
+
+function sendDHPubKey() {
+  send({ type: 'dh_pubkey', from: ME, dhPub: dhPub.toString(), sigPub: sigPubKeyRaw });
+  log(`Sent DH public key (${dhPub}) + ECDSA public key`, 'info');
+}
+
+function computeSharedKey() {
+  sharedSecret = modPow(dhPeerPub, dhPriv, DH_P);
+  encKey = Number(sharedSecret) % 95 || 1;
+
+  $('kshared').textContent = sharedSecret.toString();
+  $('kenc').textContent    = encKey.toString();
+
+  dhReady = true;
+  setBadge('dh-badge', 'DH: ✓ Ready', 'badge-ok');
+  log(`Shared secret = ${sharedSecret}, enc key = ${encKey}`, 'ok');
+
+  checkFullReady();
+}
+
+// ════════════════════════════════════════════════════════════
+//  DIGITAL SIGNATURE HELPERS
+// ════════════════════════════════════════════════════════════
+async function signMessage(text, msgId) {
+  const data = new TextEncoder().encode(text + msgId);
+  const sig  = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: { name: 'SHA-256' } },
+    sigPrivKey,
+    data
+  );
+  return ab2b64(sig);
+}
+
+async function verifySignature(encText, sigB64, msgId) {
+  if (!peerSigPubKey || !sigB64) return false;
+  try {
+    const data = new TextEncoder().encode(encText + msgId);
+    return await crypto.subtle.verify(
+      { name: 'ECDSA', hash: { name: 'SHA-256' } },
+      peerSigPubKey,
+      b642ab(sigB64),
+      data
+    );
+  } catch { return false; }
+}
+
+function checkFullReady() {
+  if (dhReady && peerSigPubKey) {
+    sigReady = true;
+    setBadge('sig-badge', 'SIG: ✓ Ready', 'badge-ok');
+    $('status-text').textContent = '🔐 Secure channel established — ready to chat!';
+    sysMsg('🔐 Secure channel ready. DH key + Digital Signature active.');
+    log('Full secure channel established ✓', 'ok');
+    $('msg-input').disabled = false;
+    $('send-btn').disabled  = false;
+    $('msg-input').focus();
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+//  SEND CHAT MESSAGE
+// ════════════════════════════════════════════════════════════
+async function sendMessage() {
+  const input = $('msg-input');
+  const text  = input.value.trim();
+  if (!text || !dhReady) return;
+
+  const msgId    = ME + '_' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
+  const encText  = encrypt(text, encKey);
+  const sig      = await signMessage(encText, msgId);
+
+  // Update sig panel with our own outgoing sig
+  const hash = await sha256hex(encText);
+  $('last-hash').textContent = hash.slice(0,20) + '…';
+  $('last-sig').textContent  = sig.slice(0,20) + '…';
+  $('last-verify').textContent = '(sent by me)';
+
+  // Show in own chat (no verify needed for own msg)
+  seenIds.add(msgId);
+  addChatMsg(ME, text, encText, true);
+
+  // Send to peer
+  send({ type: 'chat', from: ME, encrypted: encText, signature: sig, id: msgId });
+  log(`Sent: "${text}" → encrypted + signed (id=${msgId.slice(-6)})`, 'ok');
+
+  input.value = '';
+  input.focus();
+}
+</script>
+</body>
+</html>
